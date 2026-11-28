@@ -14,6 +14,8 @@ export interface GameRow {
   backlog_cost: number;
   initial_inventory: number;
   initial_pipeline: number;
+  /** Seconds a player has to order each week before the computer orders for them. 0 = no limit. */
+  turn_seconds: number;
 }
 
 export interface TeamRow {
@@ -22,6 +24,8 @@ export interface TeamRow {
   team_number: number;
   name: string;
   current_week: number;
+  /** When the team's current week began (the order timer starts here). */
+  week_started_at: string | null;
 }
 
 export interface PlayerRow {

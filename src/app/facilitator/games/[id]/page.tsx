@@ -75,6 +75,28 @@ export default function GamePage({ params }: { params: Promise<{ id: string }> }
     };
   }, [user, id, load]);
 
+  // Order timer: when a team's time is up, ask the server to order for anyone who hasn't.
+  // Students' pages do this too; this covers teams where nobody has the game open.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!game || game.status !== "running" || !game.turn_seconds) return;
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      for (const t of teams) {
+        if (t.current_week > game.weeks || !t.week_started_at) continue;
+        if (now - Date.parse(t.week_started_at) >= game.turn_seconds * 1000 + 1500 && now % 3000 < 1000) {
+          api(`/api/teams/${t.id}/tick`, { method: "POST" }).catch(() => {});
+        }
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [game, teams]);
+  const teamSecsLeft = (t: TeamRow) =>
+    game && game.status === "running" && game.turn_seconds && t.week_started_at && t.current_week <= game.weeks
+      ? Math.max(0, Math.ceil((Date.parse(t.week_started_at) + game.turn_seconds * 1000 - nowMs) / 1000))
+      : null;
+
   async function run(label: string, fn: () => Promise<unknown>) {
     setBusy(label);
     setError(null);
@@ -114,7 +136,9 @@ export default function GamePage({ params }: { params: Promise<{ id: string }> }
             <StatusBadge status={game.status} />
             <span>
               {game.weeks} weeks · order delay {game.order_delay} wk · shipping delay {game.shipping_delay} wk · holding $
-              {Number(game.holding_cost)} · backlog ${Number(game.backlog_cost)} · {joined}/{players.length} students joined
+              {Number(game.holding_cost)} · backlog ${Number(game.backlog_cost)} ·{" "}
+              {game.turn_seconds ? `computer orders after ${game.turn_seconds}s` : "no order time limit"} · {joined}/{players.length} students
+              joined
             </span>
           </div>
         </div>
@@ -152,7 +176,8 @@ export default function GamePage({ params }: { params: Promise<{ id: string }> }
               <div className="mb-3 flex items-center justify-between">
                 <div className="text-lg font-semibold">{team.name}</div>
                 <div className="text-sm text-slate-600">
-                  {done ? "Finished" : `Week ${team.current_week} of ${game.weeks}`} · cost ${teamCost(team.id).toFixed(2)} ·{" "}
+                  {done ? "Finished" : `Week ${team.current_week} of ${game.weeks}`}
+                  {teamSecsLeft(team) !== null ? ` · ⏱ ${teamSecsLeft(team)}s` : ""} · cost ${teamCost(team.id).toFixed(2)} ·{" "}
                   <Link className="no-print underline" href={`/results/${id}?team=${team.id}`}>flow</Link>
                 </div>
               </div>

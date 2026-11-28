@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { LineChartCard } from "@/components/LineChartCard";
 import { ROLES, ROLE_LABELS, type Role } from "@/lib/engine";
 import type { MyTurn } from "@/lib/server/game-service";
@@ -23,6 +23,10 @@ export default function PlayPage() {
   const [notJoined, setNotJoined] = useState(false);
   const [quantity, setQuantity] = useState("");
   const [sending, setSending] = useState(false);
+  // Order timer: deadline on this device's clock, from the server's "seconds left".
+  const [deadline, setDeadline] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const ticking = useRef(false);
 
   const load = useCallback(async () => {
     try {
@@ -33,6 +37,7 @@ export default function PlayPage() {
       }
       const t = await api<MyTurn>("/api/turn");
       setTurn(t);
+      setDeadline(t.timer ? Date.now() + t.timer.secondsLeft * 1000 : null);
       setNotJoined(false);
       const { data: rows, error: recErr } = await supabase()
         .from("week_records")
@@ -72,6 +77,29 @@ export default function PlayPage() {
       supabase().removeChannel(channel);
     };
   }, [teamId, gameId, load]);
+
+  // Count down every second; when time is up, ask the server to order for anyone who hasn't.
+  useEffect(() => {
+    if (deadline === null) return;
+    const timer = setInterval(async () => {
+      const now = Date.now();
+      setNowMs(now);
+      if (now >= deadline && !ticking.current && teamId) {
+        ticking.current = true;
+        try {
+          const res = await api<{ secondsLeft: number | null }>(`/api/teams/${teamId}/tick`, { method: "POST" });
+          if (res.secondsLeft) setDeadline(Date.now() + res.secondsLeft * 1000);
+          else await load();
+        } catch {
+          // Try again on the next tick.
+        } finally {
+          setTimeout(() => (ticking.current = false), 2000);
+        }
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [deadline, teamId, load]);
+  const secsLeft = deadline === null ? null : Math.max(0, Math.ceil((deadline - nowMs) / 1000));
 
   async function placeOrder(e: React.FormEvent) {
     e.preventDefault();
@@ -193,6 +221,11 @@ export default function PlayPage() {
                 <button className="btn w-full" disabled={sending || quantity === ""}>
                   {sending ? "Sending…" : "Send order"}
                 </button>
+                {secsLeft !== null && (
+                  <p className={`text-sm ${secsLeft <= 5 ? "font-semibold text-red-600" : "text-slate-600"}`}>
+                    ⏱ {secsLeft}s left. After that the computer orders {preview.incomingOrder} for you (what your customer ordered).
+                  </p>
+                )}
               </form>
             ) : (
               <div className="space-y-2">
@@ -200,7 +233,10 @@ export default function PlayPage() {
                 <p className="text-sm text-slate-600">
                   Waiting for {turn.waitingFor.map((r) => ROLE_LABELS[r]).join(", ") || "the week to finish"}…
                 </p>
-                <p className="text-xs text-slate-500">The next week starts as soon as everyone in your team has ordered.</p>
+                <p className="text-xs text-slate-500">
+                  The next week starts as soon as everyone in your team has ordered
+                  {secsLeft !== null ? `, or in ${secsLeft}s when the computer orders for anyone who hasn't` : ""}.
+                </p>
               </div>
             )}
           </div>

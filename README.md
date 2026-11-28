@@ -56,7 +56,9 @@ npm run dev         # website at http://localhost:3000
 | `/results/[id]` | Facilitator any time (live); students once the game ends | Cost by team and role, average cost and bullwhip ratio per role, animated flow replay of each team's chain, all four roles' charts |
 
 Each week a student first sees what arrived, what their customer ordered and what they shipped, then decides
-how much to order. The team moves to the next week as soon as all four players have ordered.
+how much to order. The team moves to the next week as soon as all four players have ordered. If someone hasn't
+ordered within the game's time limit (default 20 seconds, set per game, 0 = off), the computer orders for them:
+exactly what their customer ordered that week.
 
 ## Database
 
@@ -64,7 +66,7 @@ The schema is in [`supabase/migrations`](supabase/migrations). To set it up:
 
 1. Create a free project at [supabase.com](https://supabase.com).
 2. In **Authentication → Sign In / Providers**, turn on **Anonymous sign-ins** (students) and **Email** (facilitator).
-3. Open the **SQL Editor**, paste the migration file and run it (or use `supabase db push` with the Supabase CLI).
+3. Open the **SQL Editor** and run each file in `supabase/migrations` in order (or use `supabase db push` with the Supabase CLI).
 4. Copy `.env.example` to `.env.local` and fill in the project URL and keys from **Project Settings → API**.
 
 | Table | What it holds | Who can read it |
