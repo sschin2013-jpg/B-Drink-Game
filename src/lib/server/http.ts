@@ -38,6 +38,9 @@ export async function handle(fn: () => Promise<unknown>) {
   } catch (e) {
     if (e instanceof ServiceError) return NextResponse.json({ error: e.message }, { status: e.status });
     console.error(e);
-    return NextResponse.json({ error: "Something went wrong on the server." }, { status: 500 });
+    // Show database errors (e.g. "permission denied for table games") so problems can be diagnosed.
+    const detail = e && typeof e === "object" && "message" in e ? String((e as { message: unknown }).message) : "";
+    const code = e && typeof e === "object" && "code" in e ? ` (${String((e as { code: unknown }).code)})` : "";
+    return NextResponse.json({ error: `Something went wrong on the server${detail ? `: ${detail}${code}` : "."}` }, { status: 500 });
   }
 }
