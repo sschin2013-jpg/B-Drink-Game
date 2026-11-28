@@ -22,3 +22,20 @@ export const ROLE_COLORS: Record<Role, string> = {
   distributor: "#d97706",
   factory: "#dc2626",
 };
+
+/** Converts a database row to the engine's record shape. */
+export function toWeekRecord(r: WeekRecordRow): import("@/lib/engine").WeekRecord {
+  return {
+    week: r.week,
+    role: r.role,
+    incomingOrder: r.incoming_order,
+    received: r.received,
+    shipped: r.shipped,
+    inventory: r.inventory,
+    backlog: r.backlog,
+    netInventory: r.net_inventory,
+    order: r.order_qty,
+    weekCost: Number(r.week_cost),
+    cumulativeCost: Number(r.cumulative_cost),
+  };
+}

@@ -27,3 +27,15 @@
     display: none !important;
   }
 }
+
+@keyframes flow-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.flow-item {
+  animation: flow-in 500ms ease-out;
+}

@@ -139,8 +139,12 @@ export default function PlayPage() {
       {game.status === "setup" && <div className="card">Waiting for the facilitator to start the game…</div>}
       {(game.status === "finished" || teamDone) && (
         <div className="card">
-          <b>Your team has finished.</b> Total cost for your role: ${Number(last?.cumulative_cost ?? 0).toFixed(2)}. The
-          full results for every team will appear here when the facilitator ends the game.
+          <b>Your team has finished.</b> Total cost for your role: ${Number(last?.cumulative_cost ?? 0).toFixed(2)}.{" "}
+          {game.status === "finished" ? (
+            <Link href={`/results/${game.id}`} className="btn mt-3 flex w-fit">See the results for every team</Link>
+          ) : (
+            "The results for every team open when the facilitator ends the game."
+          )}
         </div>
       )}
 
@@ -203,6 +207,10 @@ export default function PlayPage() {
         </div>
       )}
 
+      {preview && game.status === "running" && turn.inTransit && (
+        <Pipeline supplier={supplier} role={role} inTransit={turn.inTransit} />
+      )}
+
       <div className="grid gap-4 md:grid-cols-3">
         <LineChartCard
           title="Your orders"
@@ -239,6 +247,42 @@ function Stat({ label, value, tone }: { label: string; value: number; tone?: "go
     <div className="rounded-lg bg-slate-50 p-3">
       <dt className="text-xs text-slate-500">{label}</dt>
       <dd className={`text-2xl font-semibold tabular-nums ${color}`}>{value}</dd>
+    </div>
+  );
+}
+
+function Pipeline({ supplier, role, inTransit }: { supplier: string; role: Role; inTransit: NonNullable<MyTurn["inTransit"]> }) {
+  const when = (k: number) => (k === 1 ? "next week" : `in ${k} weeks`);
+  return (
+    <div className="card">
+      <div className="mb-3 font-semibold">Your pipeline</div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <div className="mb-2 text-sm text-slate-600">← Your orders on their way to {supplier}</div>
+          <div className="flex flex-wrap gap-2">
+            {inTransit.orders.length === 0 && <span className="text-sm text-slate-400">None besides this week&apos;s order</span>}
+            {inTransit.orders.map((o) => (
+              <span key={o.weeksLeft} className="rounded border border-slate-400 bg-white px-3 py-1 text-sm">
+                <b className="tabular-nums">{o.quantity}</b> <span className="text-slate-500">arrives {when(o.weeksLeft)}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+        <div>
+          <div className="mb-2 text-sm text-slate-600">Goods on their way to you →</div>
+          <div className="flex flex-wrap gap-2">
+            {inTransit.goods.length === 0 && <span className="text-sm text-slate-400">Nothing shipped yet beyond this week</span>}
+            {inTransit.goods.map((g) => (
+              <span key={g.weeksLeft} className="rounded bg-amber-400 px-3 py-1 text-sm text-amber-950">
+                <b className="tabular-nums">{g.quantity}</b> arrives {when(g.weeksLeft)}
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+      <p className="mt-3 text-xs text-slate-500">
+        What {supplier} ships you this week isn&apos;t shown until it&apos;s on the road. {role === "factory" ? "Raw materials always arrive in full." : ""}
+      </p>
     </div>
   );
 }
