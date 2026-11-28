@@ -8,8 +8,8 @@ grow into big swings in orders and stock further up the chain.
 
 ## Status
 
-- [x] **Step 1: game engine and database** (this branch)
-- [ ] Step 2: facilitator and student screens with live updates
+- [x] **Step 1: game engine and database**
+- [x] **Step 2: facilitator and student screens with live updates**
 - [ ] Step 3: supply chain flow animation and end-of-game debrief
 - [ ] Step 4: deploy and dry run
 
@@ -44,6 +44,18 @@ npm test            # engine tests
 npm run simulate    # plays a 30-week game with simulated players and prints the bullwhip results
 npm run dev         # website at http://localhost:3000
 ```
+
+## Screens
+
+| Page | Who | What it does |
+| --- | --- | --- |
+| `/facilitator` | Facilitator | Sign in, create a game (teams, weeks, delays, costs, starting stock, customer demand) |
+| `/facilitator/games/[id]` | Facilitator | Join codes to print, who has joined, who has ordered this week, start and end the game, fill orders for absent students |
+| `/join` | Student | Enter a join code and name. No account needed |
+| `/play` | Student | This week's numbers, place an order, live charts of own orders, inventory/backlog and shipments |
+
+Each week a student first sees what arrived, what their customer ordered and what they shipped, then decides
+how much to order. The team moves to the next week as soon as all four players have ordered.
 
 ## Database
 

@@ -6,6 +6,7 @@ import {
   initialTeamState,
   playGame,
   playWeek,
+  previewWeek,
   summariseTeam,
   validateSettings,
   type Orders,
@@ -137,6 +138,27 @@ describe("playWeek", () => {
       const res = playWeek(s, state, bots.decide(state, last));
       const after = goodsInChain(res.state);
       expect(after - before).toBe(supplierArriving - res.records.retailer.shipped);
+      last = Object.fromEntries(ROLES.map((r) => [r, res.records[r].incomingOrder])) as typeof last;
+      state = res.state;
+    }
+  });
+});
+
+describe("previewWeek", () => {
+  it("matches exactly what playWeek then records, whatever is ordered", () => {
+    const s = defaultSettings();
+    const bots = new BotTeam();
+    let state = initialTeamState(s);
+    let last: Record<(typeof ROLES)[number], number> | undefined;
+    while (state.week <= s.weeks) {
+      const previews = ROLES.map((r) => previewWeek(s, state, r));
+      const res = playWeek(s, state, bots.decide(state, last));
+      for (const p of previews) {
+        const rec = res.records[p.role];
+        expect([p.incomingOrder, p.received, p.shipped, p.inventory, p.backlog]).toEqual([
+          rec.incomingOrder, rec.received, rec.shipped, rec.inventory, rec.backlog,
+        ]);
+      }
       last = Object.fromEntries(ROLES.map((r) => [r, res.records[r].incomingOrder])) as typeof last;
       state = res.state;
     }
