@@ -156,6 +156,46 @@ export function playWeek(
   return { state: next, records };
 }
 
+/** What a player sees at the start of a week, before deciding their order. */
+export interface WeekPreview {
+  week: number;
+  role: Role;
+  /** Order arriving from downstream this week (customer demand for the retailer). */
+  incomingOrder: number;
+  /** Goods arriving from upstream this week. */
+  received: number;
+  /** Goods that will be shipped downstream this week. */
+  shipped: number;
+  inventory: number;
+  backlog: number;
+  /** Units ordered but not yet received, before this week's order. */
+  onOrder: number;
+}
+
+/**
+ * Shows one player what happens this week before they order. Shipping and stock this week
+ * don't depend on this week's orders, so this matches what playWeek will record exactly.
+ */
+export function previewWeek(s: GameSettings, state: TeamState, role: Role): WeekPreview {
+  if (isGameOver(s, state)) throw new Error("The game is already over.");
+  const st = state.stages[role];
+  const received = st.incomingShipments[0] ?? 0;
+  const incomingOrder = role === "retailer" ? s.demand[state.week - 1] : (st.incomingOrders[0] ?? 0);
+  const inventory = st.inventory + received;
+  const owed = incomingOrder + st.backlog;
+  const shipped = Math.min(inventory, owed);
+  return {
+    week: state.week,
+    role,
+    incomingOrder,
+    received,
+    shipped,
+    inventory: inventory - shipped,
+    backlog: owed - shipped,
+    onOrder: supplyLine(state, role) - received,
+  };
+}
+
 /**
  * Units a stage has ordered but not yet received: orders still travelling upstream,
  * backlog the upstream partner owes it, and goods travelling to it.
