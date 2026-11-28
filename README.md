@@ -1,36 +1,68 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# B-Drink-Game: a classroom Beer Game
 
-## Getting Started
+A web version of the classic supply chain Beer Game. Students play one of four roles in a team:
+**Retailer, Wholesaler, Distributor, Factory**. Each week the only decision is how many units to order
+from the partner upstream. A facilitator sets customer demand, costs and delays, and up to 5 teams play
+at once for 30 weeks. The point is to experience the bullwhip effect: small changes in customer demand
+grow into big swings in orders and stock further up the chain.
 
-First, run the development server:
+## Status
+
+- [x] **Step 1: game engine and database** (this branch)
+- [ ] Step 2: facilitator and student screens with live updates
+- [ ] Step 3: supply chain flow animation and end-of-game debrief
+- [ ] Step 4: deploy and dry run
+
+## Tech
+
+- [Next.js](https://nextjs.org) + TypeScript for the website
+- [Supabase](https://supabase.com) (Postgres + Realtime) for the database and live updates
+- Recharts for charts
+- Hosted on Vercel
+
+## How a week works
+
+Every partner acts at the same time each week:
+
+1. Goods arrive from upstream (they were shipped `shipping delay` weeks ago).
+2. An order arrives from downstream (it was placed `order delay` weeks ago). The retailer gets customer demand.
+3. Ship as much as possible of the new order plus any backlog. Whatever can't be shipped becomes backlog.
+4. The player places an order upstream.
+5. Pay holding cost on stock left over and backlog cost on unfilled orders.
+
+The factory orders from an unlimited raw material supplier: those orders take the order delay to
+arrive and the shipping delay to come back as finished goods. Classic starting point: 12 units on
+hand at each stage, 4 units in every pipeline slot, and customer demand of 4 a week that steps up to 8 in week 5.
+
+The engine lives in [`src/lib/engine`](src/lib/engine) and has no dependencies, so it is easy to test.
+
+## Running locally
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm test            # engine tests
+npm run simulate    # plays a 30-week game with simulated players and prints the bullwhip results
+npm run dev         # website at http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Database
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+The schema is in [`supabase/migrations`](supabase/migrations). To set it up:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Create a free project at [supabase.com](https://supabase.com).
+2. In **Authentication → Sign In / Providers**, turn on **Anonymous sign-ins** (students) and **Email** (facilitator).
+3. Open the **SQL Editor**, paste the migration file and run it (or use `supabase db push` with the Supabase CLI).
+4. Copy `.env.example` to `.env.local` and fill in the project URL and keys from **Project Settings → API**.
 
-## Learn More
+| Table | What it holds | Who can read it |
+| --- | --- | --- |
+| `games` | Facilitator settings: weeks, delays, costs, starting stock, status | Facilitator, and players in the game |
+| `game_demand` | Customer demand for every week | Facilitator; players only after the game |
+| `teams` | Team names and the week each team is on | Facilitator, players in the game |
+| `team_state` | The whole chain's state, used by the engine | Facilitator only |
+| `players` | One seat per team and role, with its join code | Facilitator; a student sees their own seat |
+| `orders` | Orders placed for the current week | Facilitator; a student sees their own |
+| `week_records` | Every player's numbers for every week. All charts read this | Own role during play; everyone after the game |
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Students sign in anonymously and claim a seat with the join code the facilitator hands out.
+Submitting orders and advancing weeks happen on the server, using the engine above.
