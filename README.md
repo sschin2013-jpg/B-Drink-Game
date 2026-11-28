@@ -10,7 +10,7 @@ grow into big swings in orders and stock further up the chain.
 
 - [x] **Step 1: game engine and database**
 - [x] **Step 2: facilitator and student screens with live updates**
-- [ ] Step 3: supply chain flow animation and end-of-game debrief
+- [x] **Step 3: supply chain flow animation and end-of-game debrief**
 - [ ] Step 4: deploy and dry run
 
 ## Tech
@@ -52,7 +52,8 @@ npm run dev         # website at http://localhost:3000
 | `/facilitator` | Facilitator | Sign in, create a game (teams, weeks, delays, costs, starting stock, customer demand) |
 | `/facilitator/games/[id]` | Facilitator | Join codes to print, who has joined, who has ordered this week, start and end the game, fill orders for absent students |
 | `/join` | Student | Enter a join code and name. No account needed |
-| `/play` | Student | This week's numbers, place an order, live charts of own orders, inventory/backlog and shipments |
+| `/play` | Student | This week's numbers, place an order, own goods and orders in transit, live charts of own orders, inventory/backlog and shipments |
+| `/results/[id]` | Facilitator any time (live); students once the game ends | Cost by team and role, average cost and bullwhip ratio per role, animated flow replay of each team's chain, all four roles' charts |
 
 Each week a student first sees what arrived, what their customer ordered and what they shipped, then decides
 how much to order. The team moves to the next week as soon as all four players have ordered.

@@ -91,6 +91,8 @@ export interface MyTurn {
   submittedOrder: number | null;
   /** Roles in the team that have ordered this week (not the quantities). */
   waitingFor: Role[];
+  /** This player's own goods and orders still travelling after this week (weeksLeft 1 = next week). */
+  inTransit: { goods: { quantity: number; weeksLeft: number }[]; orders: { quantity: number; weeksLeft: number }[] } | null;
 }
 
 export async function getMyTurn(store: GameStore, userId: string): Promise<MyTurn> {
@@ -114,7 +116,7 @@ export async function getMyTurn(store: GameStore, userId: string): Promise<MyTur
     team: { id: team.id, name: team.name, currentWeek: team.current_week },
   };
   if (game.status !== "running" || team.current_week > game.weeks) {
-    return { ...base, preview: null, submittedOrder: null, waitingFor: [] };
+    return { ...base, preview: null, submittedOrder: null, waitingFor: [], inTransit: null };
   }
   const [demand, state, orders] = await Promise.all([
     store.getDemand(game.id),
@@ -124,11 +126,16 @@ export async function getMyTurn(store: GameStore, userId: string): Promise<MyTur
   const preview = previewWeek(settingsFromRow(game, demand), state, seat.role);
   const mine = orders.find((o) => o.role === seat.role);
   const ordered = new Set(orders.map((o) => o.role));
+  const up = ROLES[ROLES.indexOf(seat.role) + 1];
+  const myOrders = up ? state.stages[up].incomingOrders : state.supplierOrders;
+  // Index 0 of each pipeline arrives this week (already in the preview), so show the rest.
+  const later = (xs: number[]) => xs.slice(1).map((quantity, i) => ({ quantity, weeksLeft: i + 1 }));
   return {
     ...base,
     preview,
     submittedOrder: mine ? mine.quantity : null,
     waitingFor: ROLES.filter((r) => !ordered.has(r)),
+    inTransit: { goods: later(state.stages[seat.role].incomingShipments), orders: later(myOrders) },
   };
 }
 

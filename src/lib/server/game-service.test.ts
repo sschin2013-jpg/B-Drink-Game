@@ -58,6 +58,7 @@ describe("playing", () => {
     const turn = await getMyTurn(store, users.retailer);
     expect(turn.seat.role).toBe("retailer");
     expect(turn.preview).toMatchObject({ week: 1, incomingOrder: 4, received: 4, shipped: 4, inventory: 12, backlog: 0 });
+    expect(turn.inTransit).toEqual({ goods: [{ quantity: 4, weeksLeft: 1 }], orders: [{ quantity: 4, weeksLeft: 1 }] });
 
     for (const role of ROLES.slice(0, 3)) {
       expect(await submitOrder(store, users[role], 5)).toEqual({ advanced: false });
@@ -72,7 +73,10 @@ describe("playing", () => {
     expect(store.teams.get(team1.id)!.current_week).toBe(2);
     const week1 = store.records.filter((r) => r.week === 1);
     expect(week1.map((r) => [r.role, r.order])).toEqual([["retailer", 6], ["wholesaler", 5], ["distributor", 5], ["factory", 7]]);
-    expect((await getMyTurn(store, users.retailer)).preview?.week).toBe(2);
+    const week2 = await getMyTurn(store, users.retailer);
+    expect(week2.preview?.week).toBe(2);
+    // The retailer's week-1 order of 6 is still on its way to the wholesaler (2-week order delay).
+    expect(week2.inTransit?.orders).toEqual([{ quantity: 6, weeksLeft: 1 }]);
   });
 
   it("records a week only once even if the last two orders race", async () => {

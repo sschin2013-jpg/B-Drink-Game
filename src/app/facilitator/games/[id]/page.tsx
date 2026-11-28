@@ -119,6 +119,7 @@ export default function GamePage({ params }: { params: Promise<{ id: string }> }
           </div>
         </div>
         <div className="no-print flex gap-2">
+          <Link className="btn-secondary" href={`/results/${id}`}>Live flow &amp; results</Link>
           <button className="btn-secondary" onClick={() => window.print()}>Print join codes</button>
           {game.status === "setup" && (
             <button className="btn" disabled={!!busy} onClick={() => run("start", () => api(`/api/games/${id}/status`, { method: "POST", body: { status: "running" } }))}>
@@ -151,7 +152,8 @@ export default function GamePage({ params }: { params: Promise<{ id: string }> }
               <div className="mb-3 flex items-center justify-between">
                 <div className="text-lg font-semibold">{team.name}</div>
                 <div className="text-sm text-slate-600">
-                  {done ? "Finished" : `Week ${team.current_week} of ${game.weeks}`} · cost ${teamCost(team.id).toFixed(2)}
+                  {done ? "Finished" : `Week ${team.current_week} of ${game.weeks}`} · cost ${teamCost(team.id).toFixed(2)} ·{" "}
+                  <Link className="no-print underline" href={`/results/${id}?team=${team.id}`}>flow</Link>
                 </div>
               </div>
               <table className="w-full text-sm">
