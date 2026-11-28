@@ -50,6 +50,9 @@ export class SupabaseGameStore implements GameStore {
   async setGameStatus(gameId: string, status: GameStatus) {
     const stamp = status === "running" ? { started_at: new Date().toISOString() } : status === "finished" ? { finished_at: new Date().toISOString() } : {};
     await must(this.db.from("games").update({ status, ...stamp }).eq("id", gameId));
+    if (status === "running") {
+      await must(this.db.from("teams").update({ week_started_at: new Date().toISOString() }).eq("game_id", gameId));
+    }
   }
 
   async listTeams(gameId: string) {
@@ -125,7 +128,7 @@ export class SupabaseGameStore implements GameStore {
 
   async saveTeamProgress(teamId: string, state: TeamState, currentWeek: number) {
     await must(this.db.from("team_state").update({ state, updated_at: new Date().toISOString() }).eq("team_id", teamId));
-    await must(this.db.from("teams").update({ current_week: currentWeek }).eq("id", teamId));
+    await must(this.db.from("teams").update({ current_week: currentWeek, week_started_at: new Date().toISOString() }).eq("id", teamId));
   }
 }
 

@@ -122,6 +122,7 @@ function CreateGame() {
     backlogCost: 1,
     initialInventory: 12,
     initialPipeline: 4,
+    turnSeconds: 20,
     demandMode: "step" as "step" | "custom",
     before: 4,
     after: 8,
@@ -148,6 +149,7 @@ function CreateGame() {
         body: {
           name: f.name,
           teamCount: f.teamCount,
+          turnSeconds: f.turnSeconds,
           settings: {
             weeks: f.weeks,
             orderDelay: f.orderDelay,
@@ -188,7 +190,7 @@ function CreateGame() {
         {num("weeks", "Weeks")}
         {num("orderDelay", "Order delay (weeks)")}
         {num("shippingDelay", "Shipping delay (weeks)")}
-        <div />
+        {num("turnSeconds", "Seconds to order (0 = no limit)")}
         {num("holdingCost", "Holding cost $/unit/week", 0.01)}
         {num("backlogCost", "Backlog cost $/unit/week", 0.01)}
         {num("initialInventory", "Starting inventory")}

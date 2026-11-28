@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ROLES, defaultSettings, type Role } from "@/lib/engine";
-import { createGame, fillMissingOrders, getMyTurn, makeJoinCode, setGameStatus, submitOrder } from "./game-service";
+import { autoOrderIfExpired, createGame, fillMissingOrders, getMyTurn, makeJoinCode, setGameStatus, submitOrder } from "./game-service";
 import { MemoryGameStore } from "./memory-store";
 
 const FAC = "facilitator-1";
@@ -105,5 +105,61 @@ describe("playing", () => {
     await expect(submitOrder(store, users.retailer, -1)).rejects.toThrow(/whole number/);
     await expect(submitOrder(store, users.retailer, 2.5)).rejects.toThrow(/whole number/);
     await expect(submitOrder(store, "stranger", 4)).rejects.toThrow(/joined/);
+  });
+});
+
+describe("order timer", () => {
+  async function running(turnSeconds: number) {
+    const store = new MemoryGameStore();
+    let clock = Date.parse("2026-12-01T09:00:00Z");
+    store.now = () => clock;
+    const gameId = await createGame(store, FAC, { name: "Timed", teamCount: 1, settings: defaultSettings({ weeks: 3 }), turnSeconds });
+    const team = [...store.teams.values()][0];
+    const seat = store.players.find((p) => p.team_id === team.id && p.role === "retailer")!;
+    store.claim(seat.join_code, "student");
+    await setGameStatus(store, FAC, gameId, "running");
+    return { store, team, advance: (s: number) => (clock += s * 1000), now: () => clock };
+  }
+
+  it("counts down from the game's limit", async () => {
+    const { store, advance, now } = await running(20);
+    expect((await getMyTurn(store, "student", now())).timer).toEqual({ turnSeconds: 20, secondsLeft: 20 });
+    advance(7.5);
+    expect((await getMyTurn(store, "student", now())).timer?.secondsLeft).toBe(13);
+  });
+
+  it("does nothing before time is up, then orders for everyone who hasn't", async () => {
+    const { store, team, advance, now } = await running(20);
+    await submitOrder(store, "student", 9);
+    advance(19);
+    expect(await autoOrderIfExpired(store, "student", team.id, now())).toEqual({ filled: [], secondsLeft: 1 });
+    expect(store.teams.get(team.id)!.current_week).toBe(1);
+
+    advance(1);
+    const res = await autoOrderIfExpired(store, "student", team.id, now());
+    expect(res.filled).toEqual(["wholesaler", "distributor", "factory"]);
+    expect(store.teams.get(team.id)!.current_week).toBe(2);
+    // The student's own order is kept; the computer ordered what each customer ordered (4).
+    expect(store.records.filter((r) => r.week === 1).map((r) => r.order)).toEqual([9, 4, 4, 4]);
+    // The clock restarts for the new week.
+    expect((await getMyTurn(store, "student", now())).timer?.secondsLeft).toBe(20);
+  });
+
+  it("is off when the limit is 0", async () => {
+    const { store, team, advance, now } = await running(0);
+    advance(3600);
+    expect((await getMyTurn(store, "student", now())).timer).toBeNull();
+    expect(await autoOrderIfExpired(store, "student", team.id, now())).toEqual({ filled: [], secondsLeft: null });
+  });
+
+  it("only players in the team or the facilitator can trigger it", async () => {
+    const { store, team, advance, now } = await running(20);
+    advance(30);
+    await expect(autoOrderIfExpired(store, "stranger", team.id, now())).rejects.toThrow(/not found/);
+    expect((await autoOrderIfExpired(store, FAC, team.id, now())).filled).toHaveLength(4);
+  });
+
+  it("rejects a bad limit", async () => {
+    await expect(createGame(new MemoryGameStore(), FAC, { name: "x", teamCount: 1, settings: defaultSettings(), turnSeconds: -5 })).rejects.toThrow(/time limit/);
   });
 });

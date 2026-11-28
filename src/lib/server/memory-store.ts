@@ -11,6 +11,8 @@ export class MemoryGameStore implements GameStore {
   orders: { team_id: string; role: Role; week: number; quantity: number }[] = [];
   records: (WeekRecord & { game_id: string; team_id: string })[] = [];
   private nextId = 1;
+  /** Clock used for timestamps; tests can replace it. */
+  now = () => Date.now();
   private id(prefix: string) {
     return `${prefix}-${this.nextId++}`;
   }
@@ -21,7 +23,7 @@ export class MemoryGameStore implements GameStore {
     this.demand.set(gameId, [...input.demand]);
     for (const t of input.teams) {
       const teamId = this.id("team");
-      this.teams.set(teamId, { id: teamId, game_id: gameId, team_number: t.team_number, name: t.name, current_week: 1 });
+      this.teams.set(teamId, { id: teamId, game_id: gameId, team_number: t.team_number, name: t.name, current_week: 1, week_started_at: null });
       this.states.set(teamId, structuredClone(t.state));
       for (const seat of t.seats) {
         this.players.push({ id: this.id("player"), game_id: gameId, team_id: teamId, role: seat.role, join_code: seat.join_code, user_id: null, display_name: null });
@@ -37,6 +39,7 @@ export class MemoryGameStore implements GameStore {
   }
   async setGameStatus(id: string, status: GameStatus) {
     this.games.get(id)!.status = status;
+    if (status === "running") for (const t of this.teams.values()) if (t.game_id === id) t.week_started_at = new Date(this.now()).toISOString();
   }
   async listTeams(gameId: string) {
     return [...this.teams.values()].filter((t) => t.game_id === gameId);
@@ -70,6 +73,7 @@ export class MemoryGameStore implements GameStore {
   async saveTeamProgress(teamId: string, state: TeamState, currentWeek: number) {
     this.states.set(teamId, structuredClone(state));
     this.teams.get(teamId)!.current_week = currentWeek;
+    this.teams.get(teamId)!.week_started_at = new Date(this.now()).toISOString();
   }
 
   /** Test helper: what claim_seat does in the database. */
