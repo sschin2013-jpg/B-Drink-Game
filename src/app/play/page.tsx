@@ -164,7 +164,21 @@ export default function PlayPage() {
 
       {error && <p className="error">{error}</p>}
 
-      {game.status === "setup" && <div className="card">Waiting for the facilitator to start the game…</div>}
+      {!team.started && game.status !== "finished" && (
+        <div className="card space-y-2">
+          <div className="text-lg font-semibold">Waiting for your teammates…</div>
+          <div className="flex items-center gap-2" aria-label={`${team.joined} of 4 joined`}>
+            {ROLES.map((r, i) => (
+              <span key={r} className={`h-3 w-10 rounded-full ${i < team.joined ? "bg-emerald-500" : "bg-slate-200"}`} />
+            ))}
+            <span className="text-sm text-slate-600">{team.joined} of 4 joined</span>
+          </div>
+          <p className="text-sm text-slate-600">
+            The game starts as soon as everyone in {team.name} has joined, or when the facilitator presses START. The
+            computer will play any role nobody has joined.
+          </p>
+        </div>
+      )}
       {(game.status === "finished" || teamDone) && (
         <div className="card">
           <b>Your team has finished.</b> Total cost for your role: ${Number(last?.cumulative_cost ?? 0).toFixed(2)}.{" "}

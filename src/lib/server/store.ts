@@ -26,7 +26,13 @@ export interface TeamRow {
   current_week: number;
   /** When the team's current week began (the order timer starts here). */
   week_started_at: string | null;
+  /** When the first student joined this team. */
+  first_joined_at: string | null;
+  /** When the team started playing. Null while it waits for players. */
+  started_at: string | null;
 }
+
+export type TeamPatch = Partial<Pick<TeamRow, "first_joined_at" | "started_at" | "week_started_at">>;
 
 export interface PlayerRow {
   id: string;
@@ -59,6 +65,9 @@ export interface GameStore {
   /** The seat this user most recently joined, if any. */
   getSeatForUser(userId: string): Promise<PlayerRow | null>;
   listSeats(teamId: string): Promise<PlayerRow[]>;
+  /** Gives the seat with this join code to the user, unless someone else already has it. */
+  claimSeat(joinCode: string, userId: string, displayName: string): Promise<PlayerRow | "not_found" | "taken">;
+  updateTeam(teamId: string, patch: TeamPatch): Promise<void>;
   upsertOrder(teamId: string, role: Role, week: number, quantity: number): Promise<void>;
   listOrders(teamId: string, week: number): Promise<{ role: Role; quantity: number }[]>;
   /** Inserts one week's records. Returns false if that week was already recorded (another request won the race). */

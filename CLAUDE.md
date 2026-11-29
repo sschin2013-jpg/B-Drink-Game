@@ -45,8 +45,8 @@ A build without real Supabase settings works with placeholders:
 - **Keep the engine pure.** `src/lib/engine` must not import React, Next or Supabase. Every rule
   change goes there first, with a test. The flow tests check `chainSnapshot` against the engine's
   real state, so keep the two in step.
-- **All writes go through the server.** Browsers only read (row level security limits what), plus
-  the `claim_seat` RPC. Submitting orders, advancing weeks, creating and starting games happen in
+- **All writes go through the server.** Browsers only read (row level security limits what).
+  Joining (`/api/join`), submitting orders, advancing weeks, creating games and starting teams happen in
   `game-service.ts` via API routes using the service role key.
 - **Students must not see other roles' numbers or future demand while playing.** That is what makes
   the bullwhip effect appear. Don't add reads or API fields that leak teammates' data, `team_state`,
@@ -63,7 +63,7 @@ A build without real Supabase settings works with placeholders:
 - **Next.js 15 route params are Promises** (`ctx.params: Promise<{ id: string }>`, `use(params)` in
   client pages). Page files may only export the page component; put shared components in
   `src/components/`.
-- **No background jobs on Vercel.** Timed behaviour (the order timer) is triggered by open pages
+- **No background jobs on Vercel.** Timed behaviour (the order timer, computer-only teams) is triggered by open pages
   calling `/api/teams/[id]/tick`; the server always re-checks the time itself.
 
 ## Domain vocabulary

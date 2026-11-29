@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ROLES, defaultSettings, type Role } from "@/lib/engine";
-import { autoOrderIfExpired, createGame, fillMissingOrders, getMyTurn, makeJoinCode, setGameStatus, submitOrder } from "./game-service";
+import { autoOrderIfExpired, createGame, fillMissingOrders, getMyTurn, joinGame, makeJoinCode, setGameStatus, startTeamNow, submitOrder } from "./game-service";
 import { MemoryGameStore } from "./memory-store";
 
 const FAC = "facilitator-1";
@@ -91,10 +91,12 @@ describe("playing", () => {
   it("facilitator can fill orders for absent players, and the game finishes when every team is done", async () => {
     const { store, gameId } = await setup(2, 3);
     await setGameStatus(store, FAC, gameId, "running");
-    for (let w = 0; w < 3; w++) {
-      for (const team of store.teams.values()) await fillMissingOrders(store, FAC, team.id);
-    }
-    expect([...store.teams.values()].map((t) => t.current_week)).toEqual([4, 4]);
+    // START started both teams, including team 2 that nobody joined.
+    const [team1, team2] = [...store.teams.values()];
+    for (let w = 0; w < 3; w++) await fillMissingOrders(store, FAC, team1.id);
+    expect(store.games.get(gameId)!.status).toBe("running"); // team 2 still playing
+    for (let w = 0; w < 3; w++) await fillMissingOrders(store, FAC, team2.id);
+    expect([team1.current_week, team2.current_week]).toEqual([4, 4]);
     expect(store.games.get(gameId)!.status).toBe("finished");
     expect(store.records).toHaveLength(2 * 3 * 4);
   });
@@ -115,9 +117,11 @@ describe("order timer", () => {
     store.now = () => clock;
     const gameId = await createGame(store, FAC, { name: "Timed", teamCount: 1, settings: defaultSettings({ weeks: 3 }), turnSeconds });
     const team = [...store.teams.values()][0];
-    const seat = store.players.find((p) => p.team_id === team.id && p.role === "retailer")!;
-    store.claim(seat.join_code, "student");
-    await setGameStatus(store, FAC, gameId, "running");
+    // Two students; the distributor and factory seats are empty, so the computer plays them.
+    for (const [role, user] of [["retailer", "student"], ["wholesaler", "student2"]]) {
+      store.claim(store.players.find((p) => p.team_id === team.id && p.role === role)!.join_code, user);
+    }
+    await setGameStatus(store, FAC, gameId, "running", clock);
     return { store, team, advance: (s: number) => (clock += s * 1000), now: () => clock };
   }
 
@@ -137,7 +141,7 @@ describe("order timer", () => {
 
     advance(1);
     const res = await autoOrderIfExpired(store, "student", team.id, now());
-    expect(res.filled).toEqual(["wholesaler", "distributor", "factory"]);
+    expect(res.filled).toEqual(["wholesaler"]);
     expect(store.teams.get(team.id)!.current_week).toBe(2);
     // The student's own order is kept; the computer ordered what each customer ordered (4).
     expect(store.records.filter((r) => r.week === 1).map((r) => r.order)).toEqual([9, 4, 4, 4]);
@@ -161,5 +165,81 @@ describe("order timer", () => {
 
   it("rejects a bad limit", async () => {
     await expect(createGame(new MemoryGameStore(), FAC, { name: "x", teamCount: 1, settings: defaultSettings(), turnSeconds: -5 })).rejects.toThrow(/time limit/);
+  });
+});
+
+describe("starting teams", () => {
+  async function waiting() {
+    const store = new MemoryGameStore();
+    let clock = Date.parse("2026-12-01T09:00:00Z");
+    store.now = () => clock;
+    const gameId = await createGame(store, FAC, { name: "Auto", teamCount: 2, settings: defaultSettings({ weeks: 3 }) });
+    const [team1, team2] = [...store.teams.values()];
+    const code = (team: typeof team1, role: Role) => store.players.find((p) => p.team_id === team.id && p.role === role)!.join_code;
+    return { store, gameId, team1, team2, code, advance: (s: number) => (clock += s * 1000), now: () => clock };
+  }
+
+  it("starts a team by itself as soon as all four have joined", async () => {
+    const { store, gameId, team1, team2, code, now } = await waiting();
+    for (const role of ROLES.slice(0, 3)) await joinGame(store, `u-${role}`, code(team1, role), role, now());
+    expect(store.teams.get(team1.id)!.started_at).toBeNull();
+    expect(store.games.get(gameId)!.status).toBe("setup");
+
+    await joinGame(store, "u-factory", code(team1, "factory"), "Fay", now());
+    expect(store.teams.get(team1.id)!.started_at).not.toBeNull();
+    expect(store.games.get(gameId)!.status).toBe("running");
+    expect(store.teams.get(team2.id)!.started_at).toBeNull();
+    expect((await getMyTurn(store, "u-retailer", now())).preview?.week).toBe(1);
+  });
+
+  it("waits, however long, until all four join or the facilitator presses START", async () => {
+    const { store, team1, code, advance, now } = await waiting();
+    await joinGame(store, "ana", code(team1, "wholesaler"), "Ana", now());
+    advance(3600);
+    const turn = await getMyTurn(store, "ana", now());
+    expect(turn.team).toMatchObject({ started: false, joined: 1 });
+    expect(turn.preview).toBeNull();
+    await expect(submitOrder(store, "ana", 5)).rejects.toThrow(/hasn't started/);
+    expect(await autoOrderIfExpired(store, "ana", team1.id, now())).toEqual({ filled: [], secondsLeft: null });
+
+    await expect(startTeamNow(store, "ana", team1.id, now())).rejects.toThrow(/not found/); // students can't
+    await startTeamNow(store, FAC, team1.id, now());
+    expect((await getMyTurn(store, "ana", now())).team.started).toBe(true);
+
+    // Ana orders; the three computer seats order what their customers ordered and the week is played.
+    expect(await submitOrder(store, "ana", 9)).toEqual({ advanced: true });
+    expect(store.records.filter((r) => r.week === 1).map((r) => [r.role, r.order])).toEqual([
+      ["retailer", 4], ["wholesaler", 9], ["distributor", 4], ["factory", 4],
+    ]);
+  });
+
+  it("START works with nobody joined: the computer plays the whole team, a week per tick", async () => {
+    const { store, gameId, team1, team2, now } = await waiting();
+    await setGameStatus(store, FAC, gameId, "running", now());
+    expect(store.teams.get(team1.id)!.started_at).not.toBeNull();
+    expect(store.teams.get(team2.id)!.started_at).not.toBeNull();
+    for (let w = 1; w <= 3; w++) {
+      expect((await autoOrderIfExpired(store, FAC, team1.id, now())).filled).toHaveLength(4);
+      expect(store.teams.get(team1.id)!.current_week).toBe(w + 1);
+    }
+    expect(store.games.get(gameId)!.status).toBe("running"); // team 2 hasn't played yet
+  });
+
+  it("a student can join an empty seat after the team has started", async () => {
+    const { store, team1, code, now } = await waiting();
+    await joinGame(store, "ana", code(team1, "retailer"), "Ana", now());
+    await startTeamNow(store, FAC, team1.id, now());
+    await joinGame(store, "ben", code(team1, "factory"), "Ben", now());
+    expect((await getMyTurn(store, "ben", now())).seat.role).toBe("factory");
+    // Now Ben is human, so Ana's order alone doesn't end the week.
+    expect(await submitOrder(store, "ana", 4)).toEqual({ advanced: false });
+    expect(await submitOrder(store, "ben", 6)).toEqual({ advanced: true });
+  });
+
+  it("rejects unknown and taken codes", async () => {
+    const { store, team1, code, now } = await waiting();
+    await expect(joinGame(store, "ana", "T9-XXX-ZZZ", "Ana", now())).rejects.toThrow(/doesn't exist/);
+    await joinGame(store, "ana", code(team1, "retailer").toLowerCase(), "Ana", now());
+    await expect(joinGame(store, "ben", code(team1, "retailer"), "Ben", now())).rejects.toThrow(/already joined/);
   });
 });
