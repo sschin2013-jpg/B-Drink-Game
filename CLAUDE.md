@@ -63,7 +63,7 @@ A build without real Supabase settings works with placeholders:
 - **Next.js 15 route params are Promises** (`ctx.params: Promise<{ id: string }>`, `use(params)` in
   client pages). Page files may only export the page component; put shared components in
   `src/components/`.
-- **No background jobs on Vercel.** Timed behaviour (team auto-start, the order timer) is triggered by open pages
+- **No background jobs on Vercel.** Timed behaviour (the order timer, computer-only teams) is triggered by open pages
   calling `/api/teams/[id]/tick`; the server always re-checks the time itself.
 
 ## Domain vocabulary

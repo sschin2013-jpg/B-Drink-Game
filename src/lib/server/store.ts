@@ -16,8 +16,6 @@ export interface GameRow {
   initial_pipeline: number;
   /** Seconds a player has to order each week before the computer orders for them. 0 = no limit. */
   turn_seconds: number;
-  /** A team starts this many seconds after its first player joins (or as soon as all four have). 0 = only when all four join. */
-  join_seconds: number;
 }
 
 export interface TeamRow {

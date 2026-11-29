@@ -37,8 +37,7 @@ export default function PlayPage() {
       }
       const t = await api<MyTurn>("/api/turn");
       setTurn(t);
-      const wait = t.timer ? t.timer.secondsLeft : t.team.startsIn;
-      setDeadline(wait === null || wait === undefined ? null : Date.now() + wait * 1000);
+      setDeadline(t.timer ? Date.now() + t.timer.secondsLeft * 1000 : null);
       setNotJoined(false);
       const { data: rows, error: recErr } = await supabase()
         .from("week_records")
@@ -88,13 +87,8 @@ export default function PlayPage() {
       if (now >= deadline && !ticking.current && teamId) {
         ticking.current = true;
         try {
-          const res = await api<{ secondsLeft: number | null; startsIn?: number | null; started?: boolean }>(
-            `/api/teams/${teamId}/tick`,
-            { method: "POST" },
-          );
-          if (res.started) await load();
-          else if (res.startsIn) setDeadline(Date.now() + res.startsIn * 1000);
-          else if (res.secondsLeft) setDeadline(Date.now() + res.secondsLeft * 1000);
+          const res = await api<{ secondsLeft: number | null }>(`/api/teams/${teamId}/tick`, { method: "POST" });
+          if (res.secondsLeft) setDeadline(Date.now() + res.secondsLeft * 1000);
           else await load();
         } catch {
           // Try again on the next tick.
@@ -180,10 +174,8 @@ export default function PlayPage() {
             <span className="text-sm text-slate-600">{team.joined} of 4 joined</span>
           </div>
           <p className="text-sm text-slate-600">
-            The game starts as soon as everyone in {team.name} has joined
-            {secsLeft !== null
-              ? `, or in ${secsLeft}s. The computer will play any role nobody has joined.`
-              : ", or when the facilitator starts it."}
+            The game starts as soon as everyone in {team.name} has joined, or when the facilitator presses START. The
+            computer will play any role nobody has joined.
           </p>
         </div>
       )}

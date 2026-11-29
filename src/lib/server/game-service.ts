@@ -36,8 +36,6 @@ export interface CreateGameInput {
   settings: GameSettings;
   /** Seconds to order each week before the computer orders instead. 0 = no limit. Default 20. */
   turnSeconds?: number;
-  /** Seconds after a team's first player joins before it starts anyway. 0 = wait for all four. Default 60. */
-  joinSeconds?: number;
 }
 
 export async function createGame(store: GameStore, facilitatorId: string, input: CreateGameInput): Promise<string> {
@@ -48,9 +46,6 @@ export async function createGame(store: GameStore, facilitatorId: string, input:
   const turnSeconds = input.turnSeconds ?? 20;
   if (!Number.isInteger(turnSeconds) || turnSeconds < 0 || turnSeconds > 600)
     throw new ServiceError("Order time limit must be a whole number of seconds from 0 to 600.");
-  const joinSeconds = input.joinSeconds ?? 60;
-  if (!Number.isInteger(joinSeconds) || joinSeconds < 0 || joinSeconds > 600)
-    throw new ServiceError("Waiting time for teammates must be a whole number of seconds from 0 to 600.");
   const errors = validateSettings(input.settings);
   if (errors.length) throw new ServiceError(errors.join(" "));
 
@@ -68,7 +63,6 @@ export async function createGame(store: GameStore, facilitatorId: string, input:
       initial_inventory: s.initialInventory,
       initial_pipeline: s.initialPipeline,
       turn_seconds: turnSeconds,
-      join_seconds: joinSeconds,
     },
     demand: s.demand,
     teams: Array.from({ length: input.teamCount }, (_, i) => ({
@@ -87,9 +81,8 @@ async function requireOwnGame(store: GameStore, facilitatorId: string, gameId: s
 }
 
 /**
- * "running": the facilitator starts every team that has at least one player now, without waiting.
- * Teams nobody has joined stay waiting (and start by the usual rules if students join later).
- * "finished": ends the game for everyone.
+ * "running" (the facilitator's START button): every team that hasn't started starts now, even one
+ * nobody has joined. The computer plays every empty seat. "finished": ends the game for everyone.
  */
 export async function setGameStatus(
   store: GameStore,
@@ -108,11 +101,18 @@ export async function setGameStatus(
     return;
   }
   for (const team of await store.listTeams(gameId)) {
-    if (team.started_at) continue;
-    const seats = await store.listSeats(team.id);
-    if (seats.some((s) => s.user_id)) await startTeam(store, game, team, now);
+    if (!team.started_at) await startTeam(store, game, team, now);
   }
   if (game.status === "setup") await store.setGameStatus(gameId, "running");
+}
+
+/** The facilitator's START button for one team: starts it now; the computer plays any empty seats. */
+export async function startTeamNow(store: GameStore, facilitatorId: string, teamId: string, now = Date.now()) {
+  const team = await store.getTeam(teamId);
+  if (!team) throw new ServiceError("Team not found.", 404);
+  const game = await requireOwnGame(store, facilitatorId, team.game_id);
+  if (game.status === "finished") throw new ServiceError("This game has ended.");
+  if (!team.started_at) await startTeam(store, game, team, now);
 }
 
 /** Starts a team's first week now. The game counts as running from the first team that starts. */
@@ -125,16 +125,9 @@ async function startTeam(store: GameStore, game: GameRow, team: TeamRow, now: nu
   }
 }
 
-/** Seconds until a waiting team starts anyway, or null if it has started, nobody has joined, or there's no limit. */
-export function teamStartsIn(game: GameRow, team: TeamRow, now: number): number | null {
-  if (team.started_at || !team.first_joined_at || !game.join_seconds || game.status === "finished") return null;
-  const at = Date.parse(team.first_joined_at) + game.join_seconds * 1000;
-  return Math.max(0, Math.ceil((at - now) / 1000));
-}
-
 /**
- * A student joins with a join code. The team starts as soon as all four seats are taken, or
- * join_seconds after the first student joined (see tick). Empty seats are played by the computer.
+ * A student joins with a join code. The team starts as soon as all four seats are taken, or when the
+ * facilitator presses START. Empty seats are played by the computer.
  */
 export async function joinGame(store: GameStore, userId: string, code: string, displayName: string, now = Date.now()) {
   const joinCode = code.trim().toUpperCase();
@@ -166,8 +159,6 @@ export interface MyTurn {
     started: boolean;
     /** How many of the four seats students have taken. */
     joined: number;
-    /** While waiting: seconds until the team starts anyway (computer plays empty roles). */
-    startsIn: number | null;
   };
   /** This week's situation, before ordering. Null when the game hasn't started or the team has finished. */
   preview: WeekPreview | null;
@@ -205,7 +196,6 @@ export async function getMyTurn(store: GameStore, userId: string, now = Date.now
       currentWeek: team.current_week,
       started: !!team.started_at,
       joined: (await store.listSeats(team.id)).filter((s) => s.user_id).length,
-      startsIn: teamStartsIn(game, team, now),
     },
   };
   if (game.status !== "running" || !team.started_at || team.current_week > game.weeks) {
@@ -275,9 +265,10 @@ export function secondsLeft(game: GameRow, team: TeamRow, now: number): number |
 }
 
 /**
- * Called by any page in the game (a player in the team, or the facilitator) when a countdown runs
- * out. The server checks the time itself. A waiting team starts once its wait is over; a playing
- * team whose order timer has run out gets computer orders for anyone who hasn't ordered.
+ * Called by any page in the game (a player in the team, or the facilitator) when a team's order
+ * timer runs out, and by the facilitator's page for teams with no students. The server checks the
+ * time itself, then the computer orders for anyone who hasn't. A team nobody joined is played
+ * entirely by the computer, one week per call.
  */
 export async function autoOrderIfExpired(store: GameStore, userId: string, teamId: string, now = Date.now()) {
   const team = await store.getTeam(teamId);
@@ -286,14 +277,10 @@ export async function autoOrderIfExpired(store: GameStore, userId: string, teamI
   if (!game) throw new ServiceError("Game not found.", 404);
   const seat = await store.getSeatForUser(userId);
   if (game.facilitator_id !== userId && seat?.team_id !== teamId) throw new ServiceError("Team not found.", 404);
-  if (!team.started_at) {
-    const startsIn = teamStartsIn(game, team, now);
-    if (startsIn === 0) {
-      await startTeam(store, game, team, now);
-      return { filled: [] as Role[], secondsLeft: game.turn_seconds || null, started: true };
-    }
-    return { filled: [] as Role[], secondsLeft: null, startsIn };
-  }
+  if (!team.started_at || game.status !== "running" || team.current_week > game.weeks)
+    return { filled: [] as Role[], secondsLeft: null };
+  const seats = await store.listSeats(team.id);
+  if (!seats.some((s) => s.user_id)) return { ...(await fillTeam(store, game, team)), secondsLeft: 0 };
   const left = secondsLeft(game, team, now);
   if (left === null || left > 0) return { filled: [] as Role[], secondsLeft: left };
   return { ...(await fillTeam(store, game, team)), secondsLeft: 0 };

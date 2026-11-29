@@ -81,13 +81,13 @@ ordered for the team's current week. If so it loads `team_state`, runs `playWeek
 race, only one records the week; the other sees a unique-violation and stops. When every team has
 played all weeks, the game is marked `finished`.
 
-**Teams start by themselves.** Each team starts on its own, as soon as all four seats are taken
-(checked in `joinGame`), or `games.join_seconds` (default 60, 0 = off) after its first student
-joined (checked by the tick below). The game becomes `running` when its first team starts. Seats
-nobody has joined are played by the computer: whenever a student orders, empty seats immediately
-order what their customer ordered. A student can still take an empty seat after the team started.
-The facilitator's "Start waiting teams now" starts every team with at least one student; teams
-nobody joined never start and don't hold up the end of the game.
+**Starting teams.** Each team starts on its own as soon as all four seats are taken (checked in
+`joinGame`), or when the facilitator presses START, either for one team (`startTeamNow`) or for all
+teams (`setGameStatus("running")`), even if nobody has joined. The game becomes `running` when its
+first team starts. Seats nobody has joined are played by the computer: whenever a student orders,
+empty seats immediately order what their customer ordered. A team with no students at all is played
+entirely by the computer, one week per tick (the facilitator's page ticks it every ~3 seconds). A
+student can still take an empty seat after the team started.
 
 **Order timer.** Each game has `turn_seconds` (default 20, 0 = off). Vercel has no background jobs,
 so open pages (any player in the team, or the facilitator's game page) call
@@ -100,10 +100,11 @@ week, then advances.
 | Route | Who | Does |
 | --- | --- | --- |
 | `POST /api/games` | Facilitator | Create a game, demand, teams, `team_state`, seats with join codes |
-| `POST /api/games/[id]/status` | Facilitator | Start waiting teams that have students (`running`), or end the game (`finished`) |
+| `POST /api/games/[id]/status` | Facilitator | START all teams that haven't started (`running`), or end the game (`finished`) |
+| `POST /api/teams/[id]/start` | Facilitator | START one team now |
 | `POST /api/teams/[id]/fill` | Facilitator | Order for absent players now and advance |
 | `POST /api/join` | Student (anonymous) | Take a seat with a join code; starts the team if all four are in |
-| `POST /api/teams/[id]/tick` | Team player or facilitator | Start a waiting team whose wait is over, or auto-order if the order timer has run out |
+| `POST /api/teams/[id]/tick` | Team player or facilitator | Auto-order if the order timer has run out; play a week for a team with no students |
 | `GET /api/turn` | Student | Seat, game, team, this week's preview, own order, who's still to order, own pipeline, timer |
 | `POST /api/turn` | Student | Place or change this week's order |
 
@@ -118,9 +119,9 @@ All pages are client components that read with the browser Supabase client and w
 | --- | --- | --- |
 | `/` | Everyone | Choose student or facilitator |
 | `/join` | Student | Join code + name → anonymous sign-in → `POST /api/join` → `/play` |
-| `/play` | Student | Waiting screen (teammates joined, start countdown) until the team starts; then role and team, this week's numbers, order box with countdown, own pipeline, live charts of own orders, net inventory and shipments |
+| `/play` | Student | Waiting screen (how many teammates joined) until the team starts; then role and team, this week's numbers, order box with countdown, own pipeline, live charts of own orders, net inventory and shipments |
 | `/facilitator` | Facilitator | Email sign-in/up, list of games, create-game form (teams, weeks, delays, costs, starting stock, timer, demand pattern) |
-| `/facilitator/games/[id]` | Facilitator | Printable join codes, who joined, who ordered, per-team countdown, start/end, fill missing orders |
+| `/facilitator/games/[id]` | Facilitator | Printable join codes, who joined, who ordered, per-team countdown, START (all or one team), end, fill missing orders |
 | `/results/[id]` | Facilitator anytime; students once finished | Cost by team and role, average cost and bullwhip ratio per role, per-team flow replay and four-role charts |
 
 `ChainFlow` draws the chain as SVG from `chainSnapshot`. Each item in transit keeps a stable id
@@ -133,7 +134,7 @@ Migrations in `supabase/migrations`, run in order:
 
 | Table | Holds | Who can read (RLS) |
 | --- | --- | --- |
-| `games` | Settings, status, `turn_seconds`, `join_seconds` | Facilitator who owns it; players in it |
+| `games` | Settings, status, `turn_seconds` | Facilitator who owns it; players in it |
 | `game_demand` | Customer demand per week | Facilitator; players only after `finished` |
 | `teams` | Number, name, `current_week`, `week_started_at`, `first_joined_at`, `started_at` | Facilitator; players in the game |
 | `team_state` | Engine `TeamState` as JSON | Facilitator only |

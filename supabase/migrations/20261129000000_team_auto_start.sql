@@ -1,9 +1,5 @@
--- Teams start by themselves: as soon as all four students have joined, or join_seconds after the
--- first student joined (the computer plays any empty seats). 0 = wait until all four join or the
--- facilitator starts the team. Safe to run more than once.
-
-alter table public.games add column if not exists join_seconds int not null default 60
-  check (join_seconds between 0 and 600);
+-- Each team starts on its own: as soon as all four students have joined, or when the facilitator
+-- presses START (for one team or all). The computer plays any empty seats. Safe to run more than once.
 
 alter table public.teams add column if not exists first_joined_at timestamptz;
 alter table public.teams add column if not exists started_at timestamptz;
