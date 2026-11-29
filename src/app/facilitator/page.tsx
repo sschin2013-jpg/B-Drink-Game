@@ -123,6 +123,7 @@ function CreateGame() {
     initialInventory: 12,
     initialPipeline: 4,
     turnSeconds: 20,
+    joinSeconds: 60,
     demandMode: "step" as "step" | "custom",
     before: 4,
     after: 8,
@@ -150,6 +151,7 @@ function CreateGame() {
           name: f.name,
           teamCount: f.teamCount,
           turnSeconds: f.turnSeconds,
+          joinSeconds: f.joinSeconds,
           settings: {
             weeks: f.weeks,
             orderDelay: f.orderDelay,
@@ -195,6 +197,7 @@ function CreateGame() {
         {num("backlogCost", "Backlog cost $/unit/week", 0.01)}
         {num("initialInventory", "Starting inventory")}
         {num("initialPipeline", "Starting units in transit")}
+        <div className="sm:col-span-2">{num("joinSeconds", "Team starts this many seconds after its first student joins (0 = wait for all 4)")}</div>
       </div>
 
       <div className="space-y-3">

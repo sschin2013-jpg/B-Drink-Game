@@ -66,6 +66,7 @@ export default function GamePage({ params }: { params: Promise<{ id: string }> }
       .on("postgres_changes", { event: "*", schema: "public", table: "games", filter: `id=eq.${id}` }, load)
       .on("postgres_changes", { event: "*", schema: "public", table: "teams", filter: `game_id=eq.${id}` }, load)
       .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, load)
+      .on("postgres_changes", { event: "*", schema: "public", table: "players", filter: `game_id=eq.${id}` }, load)
       .subscribe();
     // Players claiming seats aren't broadcast, so also refresh every 10s.
     const timer = setInterval(load, 10000);
@@ -75,27 +76,38 @@ export default function GamePage({ params }: { params: Promise<{ id: string }> }
     };
   }, [user, id, load]);
 
-  // Order timer: when a team's time is up, ask the server to order for anyone who hasn't.
-  // Students' pages do this too; this covers teams where nobody has the game open.
+  // Timers: when a waiting team's start time or a playing team's order time is up, ask the server
+  // (which checks the time itself) to start the team or order for anyone who hasn't. Students'
+  // pages do this too; this covers teams where nobody has the game open.
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const teamSecsLeft = useCallback(
+    (t: TeamRow, now: number) =>
+      game && game.status === "running" && game.turn_seconds && t.started_at && t.week_started_at && t.current_week <= game.weeks
+        ? Math.max(0, Math.ceil((Date.parse(t.week_started_at) + game.turn_seconds * 1000 - now) / 1000))
+        : null,
+    [game],
+  );
+  const teamStartsIn = useCallback(
+    (t: TeamRow, now: number) =>
+      game && game.status !== "finished" && game.join_seconds && !t.started_at && t.first_joined_at
+        ? Math.max(0, Math.ceil((Date.parse(t.first_joined_at) + game.join_seconds * 1000 - now) / 1000))
+        : null,
+    [game],
+  );
   useEffect(() => {
-    if (!game || game.status !== "running" || !game.turn_seconds) return;
+    if (!game || game.status === "finished") return;
     const timer = setInterval(() => {
       const now = Date.now();
       setNowMs(now);
+      if (now % 3000 >= 1000) return; // ask at most every ~3 seconds per team
       for (const t of teams) {
-        if (t.current_week > game.weeks || !t.week_started_at) continue;
-        if (now - Date.parse(t.week_started_at) >= game.turn_seconds * 1000 + 1500 && now % 3000 < 1000) {
+        if (teamSecsLeft(t, now - 1500) === 0 || teamStartsIn(t, now - 1500) === 0) {
           api(`/api/teams/${t.id}/tick`, { method: "POST" }).catch(() => {});
         }
       }
     }, 1000);
     return () => clearInterval(timer);
-  }, [game, teams]);
-  const teamSecsLeft = (t: TeamRow) =>
-    game && game.status === "running" && game.turn_seconds && t.week_started_at && t.current_week <= game.weeks
-      ? Math.max(0, Math.ceil((Date.parse(t.week_started_at) + game.turn_seconds * 1000 - nowMs) / 1000))
-      : null;
+  }, [game, teams, teamSecsLeft, teamStartsIn]);
 
   async function run(label: string, fn: () => Promise<unknown>) {
     setBusy(label);
@@ -137,19 +149,26 @@ export default function GamePage({ params }: { params: Promise<{ id: string }> }
             <span>
               {game.weeks} weeks · order delay {game.order_delay} wk · shipping delay {game.shipping_delay} wk · holding $
               {Number(game.holding_cost)} · backlog ${Number(game.backlog_cost)} ·{" "}
-              {game.turn_seconds ? `computer orders after ${game.turn_seconds}s` : "no order time limit"} · {joined}/{players.length} students
-              joined
+              {game.turn_seconds ? `computer orders after ${game.turn_seconds}s` : "no order time limit"} ·{" "}
+              {game.join_seconds ? `teams start ${game.join_seconds}s after first join` : "teams start when all 4 join"} · {joined}/
+              {players.length} students joined
             </span>
           </div>
         </div>
         <div className="no-print flex gap-2">
           <Link className="btn-secondary" href={`/results/${id}`}>Live flow &amp; results</Link>
           <button className="btn-secondary" onClick={() => window.print()}>Print join codes</button>
-          {game.status === "setup" && (
-            <button className="btn" disabled={!!busy} onClick={() => run("start", () => api(`/api/games/${id}/status`, { method: "POST", body: { status: "running" } }))}>
-              Start game
-            </button>
-          )}
+          {game.status !== "finished" &&
+            teams.some((t) => !t.started_at && players.some((p) => p.team_id === t.id && p.user_id)) && (
+              <button
+                className="btn"
+                disabled={!!busy}
+                title="Starts every team that has at least one student now. The computer plays empty roles."
+                onClick={() => run("start", () => api(`/api/games/${id}/status`, { method: "POST", body: { status: "running" } }))}
+              >
+                Start waiting teams now
+              </button>
+            )}
           {game.status === "running" && (
             <button
               className="btn-secondary"
@@ -176,8 +195,14 @@ export default function GamePage({ params }: { params: Promise<{ id: string }> }
               <div className="mb-3 flex items-center justify-between">
                 <div className="text-lg font-semibold">{team.name}</div>
                 <div className="text-sm text-slate-600">
-                  {done ? "Finished" : `Week ${team.current_week} of ${game.weeks}`}
-                  {teamSecsLeft(team) !== null ? ` · ⏱ ${teamSecsLeft(team)}s` : ""} · cost ${teamCost(team.id).toFixed(2)} ·{" "}
+                  {!team.started_at
+                    ? `Waiting · ${players.filter((p) => p.team_id === team.id && p.user_id).length}/4 joined${
+                        teamStartsIn(team, nowMs) !== null ? ` · starts in ${teamStartsIn(team, nowMs)}s` : ""
+                      }`
+                    : done
+                      ? "Finished"
+                      : `Week ${team.current_week} of ${game.weeks}`}
+                  {teamSecsLeft(team, nowMs) !== null ? ` · ⏱ ${teamSecsLeft(team, nowMs)}s` : ""} · cost ${teamCost(team.id).toFixed(2)} ·{" "}
                   <Link className="no-print underline" href={`/results/${id}?team=${team.id}`}>flow</Link>
                 </div>
               </div>
@@ -197,7 +222,7 @@ export default function GamePage({ params }: { params: Promise<{ id: string }> }
                       <tr key={role} className="border-t border-slate-100">
                         <td className="py-1.5 font-medium" style={{ color: ROLE_COLORS[role] }}>{ROLE_LABELS[role]}</td>
                         <td className="py-1.5 font-mono">{seat?.join_code}</td>
-                        <td className="py-1.5">{seat?.user_id ? seat.display_name || "Joined" : <span className="text-slate-400">Not joined</span>}</td>
+                        <td className="py-1.5">{seat?.user_id ? seat.display_name || "Joined" : <span className="text-slate-400">{team.started_at ? "Computer" : "Not joined"}</span>}</td>
                         <td className="no-print py-1.5 text-right">
                           {game.status !== "running" || done ? "" : orderedNow.has(role) ? "✓ ordered" : <span className="text-slate-400">waiting</span>}
                         </td>
@@ -206,7 +231,7 @@ export default function GamePage({ params }: { params: Promise<{ id: string }> }
                   })}
                 </tbody>
               </table>
-              {game.status === "running" && !done && (
+              {game.status === "running" && team.started_at && !done && (
                 <button
                   className="no-print mt-3 text-xs text-slate-600 underline disabled:opacity-50"
                   disabled={!!busy}

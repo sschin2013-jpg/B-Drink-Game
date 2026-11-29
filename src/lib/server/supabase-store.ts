@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Role, TeamState, WeekRecord } from "@/lib/engine";
-import type { GameRow, GameStatus, GameStore, NewGame, PlayerRow, TeamRow } from "./store";
+import type { GameRow, GameStatus, GameStore, NewGame, PlayerRow, TeamPatch, TeamRow } from "./store";
 
 /** GameStore backed by Supabase, using the service role client (bypasses row level security). */
 export class SupabaseGameStore implements GameStore {
@@ -50,9 +50,6 @@ export class SupabaseGameStore implements GameStore {
   async setGameStatus(gameId: string, status: GameStatus) {
     const stamp = status === "running" ? { started_at: new Date().toISOString() } : status === "finished" ? { finished_at: new Date().toISOString() } : {};
     await must(this.db.from("games").update({ status, ...stamp }).eq("id", gameId));
-    if (status === "running") {
-      await must(this.db.from("teams").update({ week_started_at: new Date().toISOString() }).eq("game_id", gameId));
-    }
   }
 
   async listTeams(gameId: string) {
@@ -89,6 +86,27 @@ export class SupabaseGameStore implements GameStore {
     const { data, error } = await this.db.from("players").select("*").eq("team_id", teamId);
     if (error) throw error;
     return data as PlayerRow[];
+  }
+
+  async claimSeat(joinCode: string, userId: string, displayName: string) {
+    const { data: seat, error } = await this.db.from("players").select("*").eq("join_code", joinCode).maybeSingle();
+    if (error) throw error;
+    if (!seat) return "not_found" as const;
+    if (seat.user_id && seat.user_id !== userId) return "taken" as const;
+    // Only take the seat if it is still free (or already ours), so two students can't both get it.
+    const { data, error: updErr } = await this.db
+      .from("players")
+      .update({ user_id: userId, display_name: displayName || seat.display_name, joined_at: seat.joined_at ?? new Date().toISOString() })
+      .eq("id", seat.id)
+      .or(`user_id.is.null,user_id.eq.${userId}`)
+      .select("*")
+      .maybeSingle();
+    if (updErr) throw updErr;
+    return data ? (data as PlayerRow) : ("taken" as const);
+  }
+
+  async updateTeam(teamId: string, patch: TeamPatch) {
+    await must(this.db.from("teams").update(patch).eq("id", teamId));
   }
 
   async upsertOrder(teamId: string, role: Role, week: number, quantity: number) {

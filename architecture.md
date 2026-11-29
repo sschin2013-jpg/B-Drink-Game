@@ -65,8 +65,8 @@ don't depend on this week's orders, `previewWeek` can show a player exactly what
 ### 2. Server (`src/lib/server`)
 
 - **`game-service.ts`** holds every rule about who may do what and when:
-  `createGame`, `setGameStatus`, `getMyTurn`, `submitOrder`, `fillMissingOrders`,
-  `autoOrderIfExpired`, and the internal `tryAdvance`.
+  `createGame`, `joinGame`, `setGameStatus`, `getMyTurn`, `submitOrder`, `fillMissingOrders`,
+  `autoOrderIfExpired` (the timer "tick"), and the internal `startTeam` and `tryAdvance`.
 - **`store.ts`** defines the `GameStore` interface. `SupabaseGameStore` implements it with the
   service role client; `MemoryGameStore` implements it in memory for tests. This keeps the rules
   testable without a database.
@@ -81,6 +81,14 @@ ordered for the team's current week. If so it loads `team_state`, runs `playWeek
 race, only one records the week; the other sees a unique-violation and stops. When every team has
 played all weeks, the game is marked `finished`.
 
+**Teams start by themselves.** Each team starts on its own, as soon as all four seats are taken
+(checked in `joinGame`), or `games.join_seconds` (default 60, 0 = off) after its first student
+joined (checked by the tick below). The game becomes `running` when its first team starts. Seats
+nobody has joined are played by the computer: whenever a student orders, empty seats immediately
+order what their customer ordered. A student can still take an empty seat after the team started.
+The facilitator's "Start waiting teams now" starts every team with at least one student; teams
+nobody joined never start and don't hold up the end of the game.
+
 **Order timer.** Each game has `turn_seconds` (default 20, 0 = off). Vercel has no background jobs,
 so open pages (any player in the team, or the facilitator's game page) call
 `POST /api/teams/[id]/tick` when their countdown reaches zero. The server checks the time with its
@@ -92,9 +100,10 @@ week, then advances.
 | Route | Who | Does |
 | --- | --- | --- |
 | `POST /api/games` | Facilitator | Create a game, demand, teams, `team_state`, seats with join codes |
-| `POST /api/games/[id]/status` | Facilitator | Start (`running`) or end (`finished`) a game |
+| `POST /api/games/[id]/status` | Facilitator | Start waiting teams that have students (`running`), or end the game (`finished`) |
 | `POST /api/teams/[id]/fill` | Facilitator | Order for absent players now and advance |
-| `POST /api/teams/[id]/tick` | Team player or facilitator | Auto-order if the timer has run out |
+| `POST /api/join` | Student (anonymous) | Take a seat with a join code; starts the team if all four are in |
+| `POST /api/teams/[id]/tick` | Team player or facilitator | Start a waiting team whose wait is over, or auto-order if the order timer has run out |
 | `GET /api/turn` | Student | Seat, game, team, this week's preview, own order, who's still to order, own pipeline, timer |
 | `POST /api/turn` | Student | Place or change this week's order |
 
@@ -108,8 +117,8 @@ All pages are client components that read with the browser Supabase client and w
 | Page | Who | Shows |
 | --- | --- | --- |
 | `/` | Everyone | Choose student or facilitator |
-| `/join` | Student | Join code + name → anonymous sign-in → `claim_seat` RPC → `/play` |
-| `/play` | Student | Role and team, this week's numbers, order box with countdown, own pipeline, live charts of own orders, net inventory and shipments |
+| `/join` | Student | Join code + name → anonymous sign-in → `POST /api/join` → `/play` |
+| `/play` | Student | Waiting screen (teammates joined, start countdown) until the team starts; then role and team, this week's numbers, order box with countdown, own pipeline, live charts of own orders, net inventory and shipments |
 | `/facilitator` | Facilitator | Email sign-in/up, list of games, create-game form (teams, weeks, delays, costs, starting stock, timer, demand pattern) |
 | `/facilitator/games/[id]` | Facilitator | Printable join codes, who joined, who ordered, per-team countdown, start/end, fill missing orders |
 | `/results/[id]` | Facilitator anytime; students once finished | Cost by team and role, average cost and bullwhip ratio per role, per-team flow replay and four-role charts |
@@ -124,9 +133,9 @@ Migrations in `supabase/migrations`, run in order:
 
 | Table | Holds | Who can read (RLS) |
 | --- | --- | --- |
-| `games` | Settings, status, `turn_seconds` | Facilitator who owns it; players in it |
+| `games` | Settings, status, `turn_seconds`, `join_seconds` | Facilitator who owns it; players in it |
 | `game_demand` | Customer demand per week | Facilitator; players only after `finished` |
-| `teams` | Number, name, `current_week`, `week_started_at` | Facilitator; players in the game |
+| `teams` | Number, name, `current_week`, `week_started_at`, `first_joined_at`, `started_at` | Facilitator; players in the game |
 | `team_state` | Engine `TeamState` as JSON | Facilitator only |
 | `players` | Seat per team and role, join code, claimed `user_id`, name | Facilitator; own seat; everyone after `finished` |
 | `orders` | Orders for the current week | Facilitator; own orders |
@@ -134,7 +143,8 @@ Migrations in `supabase/migrations`, run in order:
 
 Helper functions (`is_facilitator`, `is_player_in_game`, `is_my_seat`, `is_game_finished`) are
 `security definer` so policies don't recurse. `claim_seat(code, name)` lets an anonymous student
-take an unclaimed seat. `20261128000001_api_grants.sql` grants table access to the API roles, which
+take an unclaimed seat; the website now joins through `POST /api/join` instead so the start rules
+run on the server (the function is kept for compatibility). `20261128000001_api_grants.sql` grants table access to the API roles, which
 newer Supabase projects don't do automatically.
 
 ## Auth
@@ -142,7 +152,7 @@ newer Supabase projects don't do automatically.
 - **Facilitator**: Supabase email + password. API routes that change games require a
   non-anonymous user, and `game-service` checks the game belongs to them.
 - **Students**: Supabase anonymous sign-in (must be enabled in Supabase Auth settings), then
-  `claim_seat`. No accounts or emails.
+  `POST /api/join`. No accounts or emails.
 
 ## Information hiding (the point of the game)
 

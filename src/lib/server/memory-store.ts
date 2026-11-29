@@ -1,5 +1,5 @@
 import type { Role, TeamState, WeekRecord } from "@/lib/engine";
-import type { GameRow, GameStatus, GameStore, NewGame, PlayerRow, TeamRow } from "./store";
+import type { GameRow, GameStatus, GameStore, NewGame, PlayerRow, TeamPatch, TeamRow } from "./store";
 
 /** In-memory GameStore for tests and local experiments. */
 export class MemoryGameStore implements GameStore {
@@ -23,7 +23,7 @@ export class MemoryGameStore implements GameStore {
     this.demand.set(gameId, [...input.demand]);
     for (const t of input.teams) {
       const teamId = this.id("team");
-      this.teams.set(teamId, { id: teamId, game_id: gameId, team_number: t.team_number, name: t.name, current_week: 1, week_started_at: null });
+      this.teams.set(teamId, { id: teamId, game_id: gameId, team_number: t.team_number, name: t.name, current_week: 1, week_started_at: null, first_joined_at: null, started_at: null });
       this.states.set(teamId, structuredClone(t.state));
       for (const seat of t.seats) {
         this.players.push({ id: this.id("player"), game_id: gameId, team_id: teamId, role: seat.role, join_code: seat.join_code, user_id: null, display_name: null });
@@ -39,7 +39,6 @@ export class MemoryGameStore implements GameStore {
   }
   async setGameStatus(id: string, status: GameStatus) {
     this.games.get(id)!.status = status;
-    if (status === "running") for (const t of this.teams.values()) if (t.game_id === id) t.week_started_at = new Date(this.now()).toISOString();
   }
   async listTeams(gameId: string) {
     return [...this.teams.values()].filter((t) => t.game_id === gameId);
@@ -76,7 +75,19 @@ export class MemoryGameStore implements GameStore {
     this.teams.get(teamId)!.week_started_at = new Date(this.now()).toISOString();
   }
 
-  /** Test helper: what claim_seat does in the database. */
+  async claimSeat(joinCode: string, userId: string, displayName: string) {
+    const seat = this.players.find((p) => p.join_code === joinCode);
+    if (!seat) return "not_found" as const;
+    if (seat.user_id && seat.user_id !== userId) return "taken" as const;
+    seat.user_id = userId;
+    seat.display_name = displayName || seat.display_name;
+    return { ...seat };
+  }
+  async updateTeam(teamId: string, patch: TeamPatch) {
+    Object.assign(this.teams.get(teamId)!, patch);
+  }
+
+  /** Test helper: claim a seat without any of the join rules. */
   claim(joinCode: string, userId: string) {
     const seat = this.players.find((p) => p.join_code === joinCode);
     if (!seat) throw new Error("no such code");

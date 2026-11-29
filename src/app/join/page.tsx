@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { supabase } from "@/lib/supabase/browser";
+import { api, supabase } from "@/lib/supabase/browser";
 
 export default function JoinPage() {
   const router = useRouter();
@@ -24,8 +24,7 @@ export default function JoinPage() {
         const { error: signInError } = await sb.auth.signInAnonymously();
         if (signInError) throw signInError;
       }
-      const { error: claimError } = await sb.rpc("claim_seat", { p_join_code: code, p_display_name: name });
-      if (claimError) throw claimError;
+      await api("/api/join", { method: "POST", body: { code, name } });
       router.push("/play");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not join.");
